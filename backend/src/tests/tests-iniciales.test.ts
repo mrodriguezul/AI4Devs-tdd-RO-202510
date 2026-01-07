@@ -20,6 +20,16 @@ jest.mock('@prisma/client', () => {
   };
   return {
     PrismaClient: jest.fn(() => mockPrismaClient),
+    Prisma: {
+      PrismaClientInitializationError: class PrismaClientInitializationError extends Error {},
+      PrismaClientKnownRequestError: class PrismaClientKnownRequestError extends Error {
+        code: string;
+        constructor(message: string, code: string) {
+          super(message);
+          this.code = code;
+        }
+      },
+    },
   };
 });
 
@@ -258,6 +268,197 @@ describe('Candidate Insertion - Unit Tests', () => {
   });
 
   describe('Suite 2: Saving Candidate Data to Database', () => {
-    // Tests will be added in Step 3
+    // ✅ Test 1: Successfully saves candidate with all required fields
+    it('should save a simple candidate with only required fields', async () => {
+      // Mock Prisma create method to return saved candidate
+      (prisma.candidate.create as jest.Mock).mockResolvedValue(mockSavedCandidate);
+
+      const result = await addCandidate(validSimpleCandidateData);
+
+      // Verify that Prisma create was called with correct data
+      expect(prisma.candidate.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          firstName: 'Juan',
+          lastName: 'Pérez',
+          email: 'juan.perez@example.com',
+          phone: '612345678',
+          address: 'Calle Principal 123',
+        }),
+      });
+
+      // Verify the result
+      expect(result).toEqual(mockSavedCandidate);
+      expect(result.id).toBe(1);
+      expect(result.email).toBe('juan.perez@example.com');
+    });
+
+    // ✅ Test 2: Successfully saves candidate with educations array
+    it('should save a candidate with educations', async () => {
+      const candidateWithEducation = {
+        ...validSimpleCandidateData,
+        educations: [
+          {
+            institution: 'Universidad Complutense',
+            title: 'Ingeniería Informática',
+            startDate: '2015-09-01',
+            endDate: '2019-06-30',
+          },
+        ],
+      };
+
+      // Mock responses
+      (prisma.candidate.create as jest.Mock).mockResolvedValue({
+        ...mockSavedCandidate,
+        id: 1,
+      });
+      (prisma.education.create as jest.Mock).mockResolvedValue({
+        id: 1,
+        candidateId: 1,
+        institution: 'Universidad Complutense',
+        title: 'Ingeniería Informática',
+        startDate: new Date('2015-09-01'),
+        endDate: new Date('2019-06-30'),
+      });
+
+      const result = await addCandidate(candidateWithEducation);
+
+      // Verify candidate was saved
+      expect(prisma.candidate.create).toHaveBeenCalled();
+      expect(result).toBeDefined();
+      expect(result.id).toBe(1);
+    });
+
+    // ✅ Test 3: Successfully saves candidate with workExperiences array
+    it('should save a candidate with work experiences', async () => {
+      const candidateWithExperience = {
+        ...validSimpleCandidateData,
+        workExperiences: [
+          {
+            company: 'Tech Solutions SA',
+            position: 'Software Developer',
+            description: 'Desarrollo de aplicaciones web',
+            startDate: '2020-01-15',
+            endDate: '2022-03-31',
+          },
+        ],
+      };
+
+      // Mock responses
+      (prisma.candidate.create as jest.Mock).mockResolvedValue({
+        ...mockSavedCandidate,
+        id: 1,
+      });
+      (prisma.workExperience.create as jest.Mock).mockResolvedValue({
+        id: 1,
+        candidateId: 1,
+        company: 'Tech Solutions SA',
+        position: 'Software Developer',
+        description: 'Desarrollo de aplicaciones web',
+        startDate: new Date('2020-01-15'),
+        endDate: new Date('2022-03-31'),
+      });
+
+      const result = await addCandidate(candidateWithExperience);
+
+      // Verify candidate was saved
+      expect(prisma.candidate.create).toHaveBeenCalled();
+      expect(result).toBeDefined();
+      expect(result.id).toBe(1);
+    });
+
+    // ✅ Test 4: Successfully saves candidate with CV/resume
+    it('should save a candidate with CV/resume', async () => {
+      const candidateWithCV = {
+        ...validSimpleCandidateData,
+        cv: {
+          filePath: '/uploads/resumes/juan-perez-cv.pdf',
+          fileType: 'application/pdf',
+          uploadDate: new Date('2024-01-15'),
+        },
+      };
+
+      // Mock responses
+      (prisma.candidate.create as jest.Mock).mockResolvedValue({
+        ...mockSavedCandidate,
+        id: 1,
+      });
+      (prisma.resume.create as jest.Mock).mockResolvedValue({
+        id: 1,
+        candidateId: 1,
+        filePath: '/uploads/resumes/juan-perez-cv.pdf',
+        fileType: 'application/pdf',
+        uploadDate: new Date('2024-01-15'),
+      });
+
+      const result = await addCandidate(candidateWithCV);
+
+      // Verify candidate was saved
+      expect(prisma.candidate.create).toHaveBeenCalled();
+      expect(result).toBeDefined();
+      expect(result.id).toBe(1);
+    });
+
+    // ✅ Test 5: Successfully saves complex candidate with all relations
+    it('should save a complex candidate with educations, work experiences, and CV', async () => {
+      // Mock responses
+      (prisma.candidate.create as jest.Mock).mockResolvedValue({
+        ...mockSavedComplexCandidate,
+        id: 2,
+      });
+      (prisma.education.create as jest.Mock).mockResolvedValue({
+        id: 1,
+        candidateId: 2,
+      });
+      (prisma.workExperience.create as jest.Mock).mockResolvedValue({
+        id: 1,
+        candidateId: 2,
+      });
+      (prisma.resume.create as jest.Mock).mockResolvedValue({
+        id: 1,
+        candidateId: 2,
+      });
+
+      const result = await addCandidate(validComplexCandidateData);
+
+      // Verify all data was saved
+      expect(prisma.candidate.create).toHaveBeenCalled();
+      expect(result).toBeDefined();
+      expect(result.id).toBe(2);
+      expect(result.email).toBe('maria.garcia@example.com');
+    });
+
+    // ❌ Test 6: Duplicate email throws specific error (P2002)
+    it('should throw specific error when email already exists (P2002)', async () => {
+      // Mock Prisma to throw duplicate key error with P2002 code
+      const duplicateError: any = new Error('Unique constraint failed');
+      duplicateError.code = 'P2002';
+      duplicateError.meta = { target: ['email'] };
+      (prisma.candidate.create as jest.Mock).mockRejectedValue(duplicateError);
+
+      await expect(addCandidate(validSimpleCandidateData)).rejects.toThrow(
+        'The email already exists in the database'
+      );
+    });
+
+    // ❌ Test 7: Database error is properly handled
+    it('should handle database connection errors', async () => {
+      // Mock Prisma to throw a generic database error (not P2002)
+      const dbError: any = new Error('Connection timeout');
+      (prisma.candidate.create as jest.Mock).mockRejectedValue(dbError);
+
+      await expect(addCandidate(validSimpleCandidateData)).rejects.toThrow(
+        'Connection timeout'
+      );
+    });
+
+    // ❌ Test 8: Validation error prevents database save
+    it('should not save candidate when validation fails', async () => {
+      await expect(
+        addCandidate(invalidCandidateData.invalidEmail)
+      ).rejects.toThrow();
+
+      // Verify Prisma create was never called
+      expect(prisma.candidate.create).not.toHaveBeenCalled();
+    });
   });
 });
